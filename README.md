@@ -37,6 +37,7 @@ Run locally with your own LinkedIn app credentials and a client that supports st
 - `linkedin_find_targeting` lists fixed facets (job functions, company sizes, interface languages, seniorities, age ranges, years of experience and others) with the adTargetingFacet finder and filters them by the optional query. Facets can be named without their URN prefix, and `language` and `country` set the locale of the returned names.
 - Campaign targeting accepts range URNs such as `urn:li:staffCountRange:(11,50)` and facet names as keys, stored as facet URNs.
 - `linkedin_delete_draft_ad` explains that LinkedIn deletes DRAFT ads only and points other ads to archiving.
+- Update the lockfile to `hono` 4.13.24, `@hono/node-server` 2.1.11 and `cross-spawn` 7.1.2, which fix the advisories GHSA-ghv9-86vm-4v8m, GHSA-jpvv-r467-5p4w and GHSA-4m76-xfj5-7975 among others. `npm audit --omit=dev` reports no vulnerability again.
 
 **Earlier releases**
 
