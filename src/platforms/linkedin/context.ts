@@ -127,6 +127,23 @@ export function addRead(
 const SPEND_FIELDS = ["dailyBudget", "unitCost", "runSchedule", "targetingCriteria"];
 
 /**
+ * LinkedIn refused the whole request with an HTTP 4xx other than 408 or 429:
+ * nothing changed, so the write can be corrected and sent again.
+ */
+export class LinkedInRefusal extends LinkedInMcpError {
+  constructor(message: string, statusCode: number, readonly details: Record<string, unknown> = {}) {
+    super(message, statusCode);
+    this.name = "LinkedInRefusal";
+  }
+}
+
+/** The HTTP status of a conclusive LinkedIn refusal, or undefined when the outcome may be uncertain. */
+export function refusalStatus(error: unknown): number | undefined {
+  const status = error instanceof LinkedInMcpError ? error.statusCode : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429 ? status : undefined;
+}
+
+/**
  * Registers a write tool.
  *
  * Order matters: the allowlist and the granted scopes are checked first, then
@@ -157,6 +174,7 @@ export function addWrite(
       await call.api.requireWriteAccount(args.adAccountId);
       if (!args.confirm) {
         const fields = (args.fields ?? {}) as Record<string, unknown>;
+        const activates = fields.status === "ACTIVE" || fields.intendedStatus === "ACTIVE";
         return redacted(
           ctx,
           ok({
@@ -164,20 +182,23 @@ export function addWrite(
             action: name,
             adAccountId: args.adAccountId,
             change: { ...args, confirm: undefined, bytesBase64: args.bytesBase64 ? "[file bytes omitted]" : undefined },
-            activationOffered: false,
-            mayChangeSpend: name === "linkedin_update_entity" && SPEND_FIELDS.some((key) => key in fields),
-            note: "Preview only. Nothing was changed. Ask the person to approve these exact parameters, then repeat the call with confirm: true.",
+            activates,
+            mayChangeSpend: name === "linkedin_update_entity" && (activates || SPEND_FIELDS.some((key) => key in fields)),
+            note: activates
+              ? "Preview only. Nothing was changed. Confirming starts delivery and spend once LinkedIn approves the ads. Ask the person to approve this activation explicitly, then repeat the call with confirm: true."
+              : "Preview only. Nothing was changed. Ask the person to approve these exact parameters, then repeat the call with confirm: true.",
           }),
         );
       }
       return redacted(ctx, ok({ applied: true, action: name, ...(await handler(args, call)) }));
     } catch (error) {
       const sent = (call?.transport.mutationsSent ?? 0) > 0;
+      const refused = error instanceof LinkedInRefusal;
       return redacted(
         ctx,
         formatMcpToolError(error, {
-          outcome: sent ? "verify_before_retry" : "not_applied",
-          retrySafe: !sent,
+          ...(refused ? { applied: false, outcome: "rejected", ...error.details } : { outcome: sent ? "verify_before_retry" : "not_applied" }),
+          retrySafe: refused || !sent,
         }),
       );
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 - 2026-12-10 - Activation, video thumbnails and listed targeting facets
+- `linkedin_update_entity` can activate: `status` ACTIVE on a campaign group or campaign, `intendedStatus` ACTIVE on an ad. The preview reports `activates: true` and `mayChangeSpend: true`. Creation stays DRAFT, and activation happens only through this explicit, confirmed change. The previous `activationOffered` preview field is replaced by `activates`.
+- A status change LinkedIn refuses with an HTTP 4xx other than 408 or 429 reports `outcome: "rejected"`, `applied: false` and `retrySafe: true`. On an ad still in review, the error says so and points a DRAFT ad to `linkedin_delete_draft_ad`. Asking for the status an entity already has sends nothing.
+- `linkedin_create_media_ad` takes `headline`, shown under the image or video, and `callToAction` (LEARN_MORE by default).
+- Add `linkedin_upload_thumbnail`. `linkedin_initialize_upload` takes `uploadThumbnail` for videos, and `linkedin_finalize_upload` requires the `thumbnailReceipt` when a thumbnail was reserved, since LinkedIn cannot serve a video whose reserved thumbnail is missing.
+- `linkedin_find_targeting` lists fixed facets (job functions, company sizes, interface languages, seniorities, age ranges, years of experience and others) with the adTargetingFacet finder and filters them by the optional query. Facets can be named without their URN prefix, and `language` and `country` set the locale of the returned names.
+- Campaign targeting accepts range URNs such as `urn:li:staffCountRange:(11,50)` and facet names as keys, stored as facet URNs.
+- `linkedin_delete_draft_ad` explains that LinkedIn deletes DRAFT ads only and points other ads to archiving.
+
 ## 1.0.2 - 2026-11-08 - Maintainer metadata update
 - List the getmcpads team as maintainer in `package.json`, the README and `SOURCE_SYNC.md`.
 - No change to tools, parameters, descriptions or runtime behaviour.

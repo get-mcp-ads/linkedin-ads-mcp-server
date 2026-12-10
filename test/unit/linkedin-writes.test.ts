@@ -10,7 +10,7 @@ describe("write exposure", () => {
   it("registers no write tool unless writes are enabled", () => {
     expect(collect({ enableWrites: false }).tools.filter((t) => t.write)).toEqual([]);
     const writes = collect().tools.filter((t) => t.write);
-    expect(writes).toHaveLength(15);
+    expect(writes).toHaveLength(16);
     for (const tool of writes) expect(tool.shape.confirm.parse(undefined), tool.name).toBe(false);
   });
 });
@@ -21,7 +21,7 @@ describe("preview versus confirm", () => {
     vi.stubGlobal("fetch", fetcher);
     const { result, data } = await collect().call("linkedin_create_campaign_group", { adAccountId: "1", name: "Draft", runSchedule: { start: 2000000000000 } });
     expect(result.isError).toBeUndefined();
-    expect(data).toMatchObject({ applied: false, action: "linkedin_create_campaign_group", activationOffered: false });
+    expect(data).toMatchObject({ applied: false, action: "linkedin_create_campaign_group", activates: false });
     expect(fetcher.mock.calls.every((c) => !isMutation(c))).toBe(true);
   });
 
@@ -96,14 +96,70 @@ describe("preview versus confirm", () => {
     expect(data).toMatchObject({ applied: false, mayChangeSpend: true });
   });
 
-  it("rejects activation and unexpected fields before provider calls", async () => {
+  it("rejects unexpected fields and a creative status on a campaign before provider calls", async () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
-    for (const fields of [{ status: "ACTIVE" }, { intendedStatus: "ACTIVE" }, { budget: 1 }]) {
+    for (const fields of [{ budget: 1 }, { status: "DRAFT" }]) {
       const { result } = await collect().call("linkedin_update_entity", { adAccountId: "1", kind: "adCampaigns", entityId: "2", fields, confirm: true });
       expect(result.isError).toBe(true);
     }
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("flags an activation in the preview as starting spend, and sends nothing", async () => {
+    const fetcher = vi.fn(async () => account());
+    vi.stubGlobal("fetch", fetcher);
+    const { data } = await collect().call("linkedin_update_entity", { adAccountId: "1", kind: "adCampaigns", entityId: "2", fields: { status: "ACTIVE" } });
+    expect(data).toMatchObject({ applied: false, activates: true, mayChangeSpend: true });
+    expect(data.note).toContain("starts delivery");
+    expect(fetcher.mock.calls.some(isMutation)).toBe(false);
+  });
+
+  it("activates a campaign once, and sends nothing when it is already active", async () => {
+    let status = "DRAFT";
+    const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+      if (init.method === "POST") {
+        status = JSON.parse(String(init.body)).patch.$set.status;
+        return new Response(null, { status: 204 });
+      }
+      return url.pathname.endsWith("/adAccounts/1") ? account() : json({ account: "urn:li:sponsoredAccount:1", status });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const args = { adAccountId: "1", kind: "adCampaigns", entityId: "2", fields: { status: "ACTIVE" }, confirm: true };
+    expect((await collect().call("linkedin_update_entity", args)).data).toMatchObject({ applied: true, entity: { status: "ACTIVE" } });
+    expect((await collect().call("linkedin_update_entity", args)).data).toMatchObject({ applied: true, result: { unchanged: true, status: "ACTIVE" } });
+    expect(fetcher.mock.calls.filter(isMutation)).toHaveLength(1);
+  });
+
+  it("reports a status change refused on an ad in review as rejected and points a DRAFT ad to deletion", async () => {
+    const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+      if (init.method === "POST") return json({ message: "Invalid status transition" }, 400);
+      return url.pathname.endsWith("/adAccounts/1") ? account() : json({ account: "urn:li:sponsoredAccount:1", intendedStatus: "DRAFT", review: { status: "PENDING" } });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const { result, data } = await collect().call("linkedin_update_entity", { adAccountId: "1", kind: "creatives", entityId: "9", fields: { intendedStatus: "PAUSED" }, confirm: true });
+    expect(result.isError).toBe(true);
+    expect(data).toMatchObject({ applied: false, outcome: "rejected", retrySafe: true, reason: "creative_in_review", deleteWith: "linkedin_delete_draft_ad" });
+    expect(data.error).toContain("linkedin_delete_draft_ad");
+  });
+
+  it("stores facet names as facet URNs and accepts range URNs", async () => {
+    let patched: any;
+    const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+      if (init.method === "POST") {
+        patched = JSON.parse(String(init.body)).patch.$set;
+        return new Response(null, { status: 204 });
+      }
+      return url.pathname.endsWith("/adAccounts/1") ? account() : json({ account: "urn:li:sponsoredAccount:1" });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const targetingCriteria = { include: { and: [{ or: { locations: ["urn:li:geo:100"] } }, { or: { staffCountRanges: ["urn:li:staffCountRange:(11,50)"] } }] } };
+    const { data } = await collect().call("linkedin_update_entity", { adAccountId: "1", kind: "adCampaigns", entityId: "2", fields: { targetingCriteria }, confirm: true });
+    expect(data.applied).toBe(true);
+    expect(patched.targetingCriteria).toEqual({ include: { and: [
+      { or: { "urn:li:adTargetingFacet:locations": ["urn:li:geo:100"] } },
+      { or: { "urn:li:adTargetingFacet:staffCountRanges": ["urn:li:staffCountRange:(11,50)"] } },
+    ] } });
   });
 
   it("edits text content while preserving the other fields of the owned creative", async () => {
@@ -170,13 +226,14 @@ describe("preview versus confirm", () => {
     expect(fetcher.mock.calls.some(isMutation)).toBe(false);
   });
 
-  it("refuses deletion of a non-draft creative", async () => {
+  it("refuses deletion of a non-draft creative and points to archiving", async () => {
     const fetcher = vi.fn(async (url: URL) =>
       url.pathname.endsWith("/adAccounts/1") ? account() : json({ account: "urn:li:sponsoredAccount:1", intendedStatus: "ACTIVE" }),
     );
     vi.stubGlobal("fetch", fetcher);
-    const { result } = await collect().call("linkedin_delete_draft_ad", { adAccountId: "1", creativeId: "99", confirm: true });
+    const { result, data } = await collect().call("linkedin_delete_draft_ad", { adAccountId: "1", creativeId: "99", confirm: true });
     expect(result.isError).toBe(true);
+    expect(data.error).toContain("ARCHIVED");
     expect(fetcher.mock.calls.some(isMutation)).toBe(false);
   });
 
@@ -211,6 +268,8 @@ describe("preview versus confirm", () => {
       campaignId: "8",
       mediaId: "urn:li:image:abc",
       commentary: "Copy",
+      headline: "Spring offer",
+      callToAction: "SIGN_UP",
       landingPage: "https://example.com/offer",
       confirm: true,
     });
@@ -221,6 +280,42 @@ describe("preview versus confirm", () => {
     expect(body.intendedStatus).toBe("DRAFT");
     expect(body.inlineContent.post.distribution.feedDistribution).toBe("NONE");
     expect(body.inlineContent.post.author).toBe("urn:li:organization:456");
+    expect(body.inlineContent.post.contentCallToActionLabel).toBe("SIGN_UP");
+    expect(body.inlineContent.post.content.media).toEqual({ title: "Spring offer", id: "urn:li:image:abc" });
+  });
+
+  it("reserves, uploads and requires a video thumbnail before finalization", async () => {
+    const uploads: { url: string; headers: Record<string, string> }[] = [];
+    const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+      if (url.hostname === "www.linkedin.com") {
+        uploads.push({ url: url.href, headers: init.headers as Record<string, string> });
+        return new Response(null, { status: 201, headers: { etag: "part-etag" } });
+      }
+      if (url.pathname === "/rest/videos" && init.method === "POST" && url.search.includes("initializeUpload")) {
+        expect(JSON.parse(String(init.body)).initializeUploadRequest.uploadThumbnail).toBe(true);
+        return json({ value: { video: "urn:li:video:v1", uploadToken: "t", thumbnailUploadUrl: "https://www.linkedin.com/dms-uploads/thumb", uploadInstructions: [{ uploadUrl: "https://www.linkedin.com/dms-uploads/p0", firstByte: 0, lastByte: 3 }] } });
+      }
+      if (url.pathname.startsWith("/rest/videos/")) return json({ owner: "urn:li:organization:456" });
+      if (init.method === "POST") return new Response(null, { status: 200 });
+      return account();
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const server = collect();
+    expect((await server.call("linkedin_initialize_upload", { adAccountId: "1", kind: "image", name: "x", fileSizeBytes: 4, uploadThumbnail: true, confirm: true })).data.error).toContain("Only videos");
+    const init = (await server.call("linkedin_initialize_upload", { adAccountId: "1", kind: "video", name: "clip", fileSizeBytes: 4, uploadThumbnail: true, confirm: true })).data;
+    expect(init).toMatchObject({ applied: true, thumbnail: "linkedin_upload_thumbnail" });
+    const part = (await server.call("linkedin_upload_part", { adAccountId: "1", receipt: init.receipt, partIndex: 0, bytesBase64: "AAAAAA==", confirm: true })).data;
+    const missing = await server.call("linkedin_finalize_upload", { adAccountId: "1", receipt: init.receipt, partReceipts: [part.partReceipt], confirm: true });
+    expect(missing.data.error).toContain("linkedin_upload_thumbnail");
+    expect((await server.call("linkedin_upload_thumbnail", { adAccountId: "1", receipt: init.receipt, bytesBase64: "AAAAAA==", confirm: true })).data.error).toContain("JPG or PNG");
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
+    const thumb = (await server.call("linkedin_upload_thumbnail", { adAccountId: "1", receipt: init.receipt, bytesBase64: png, confirm: true })).data;
+    expect(thumb).toMatchObject({ applied: true, mediaId: "urn:li:video:v1" });
+    const sent = uploads.find((u) => u.url.endsWith("/thumb"))!;
+    expect(sent.headers["media-type-family"]).toBe("STILLIMAGE");
+    expect(Object.keys(sent.headers).some((h) => h.toLowerCase() === "authorization")).toBe(false);
+    const done = await server.call("linkedin_finalize_upload", { adAccountId: "1", receipt: init.receipt, partReceipts: [part.partReceipt], thumbnailReceipt: thumb.thumbnailReceipt, confirm: true });
+    expect(done.data).toMatchObject({ applied: true, mediaId: "urn:li:video:v1" });
   });
 
   it("refuses a read-only grant before a provider call", async () => {

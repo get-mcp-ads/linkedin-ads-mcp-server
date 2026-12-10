@@ -21,22 +21,28 @@ Read campaign structure, performance and professional demographics, and prepare 
 
 The film shows hosted getmcpads with sample data. Its MCP Apps, from creative galleries and alerts to Google Sheets exports and bulk launches, belong to the hosted product. This repository provides the standalone native API tools.
 
-**18 read tools** · **15 write tools**, disabled by default.
+**18 read tools** · **16 write tools**, disabled by default.
 
 Run locally with your own LinkedIn app credentials and a client that supports stdio MCP, such as Claude Desktop, Claude Code or Cursor. Your requests go directly to the LinkedIn Marketing API. For managed connections, including supported ChatGPT setups, use the hosted option.
 
 ## What's new
 
 <!-- release-history:start -->
-**[v1.0.2: Maintainer metadata update](https://github.com/get-mcp-ads/linkedin-ads-mcp-server/releases/tag/v1.0.2) · November 8, 2026**
+**[v1.1.0: Activation, video thumbnails and listed targeting facets](https://github.com/get-mcp-ads/linkedin-ads-mcp-server/releases/tag/v1.1.0) · December 10, 2026**
 
-- List the getmcpads team as maintainer in `package.json`, the README and `SOURCE_SYNC.md`.
-- No change to tools, parameters, descriptions or runtime behaviour.
+- `linkedin_update_entity` can activate: `status` ACTIVE on a campaign group or campaign, `intendedStatus` ACTIVE on an ad. The preview reports `activates: true` and `mayChangeSpend: true`. Creation stays DRAFT, and activation happens only through this explicit, confirmed change. The previous `activationOffered` preview field is replaced by `activates`.
+- A status change LinkedIn refuses with an HTTP 4xx other than 408 or 429 reports `outcome: "rejected"`, `applied: false` and `retrySafe: true`. On an ad still in review, the error says so and points a DRAFT ad to `linkedin_delete_draft_ad`. Asking for the status an entity already has sends nothing.
+- `linkedin_create_media_ad` takes `headline`, shown under the image or video, and `callToAction` (LEARN_MORE by default).
+- Add `linkedin_upload_thumbnail`. `linkedin_initialize_upload` takes `uploadThumbnail` for videos, and `linkedin_finalize_upload` requires the `thumbnailReceipt` when a thumbnail was reserved, since LinkedIn cannot serve a video whose reserved thumbnail is missing.
+- `linkedin_find_targeting` lists fixed facets (job functions, company sizes, interface languages, seniorities, age ranges, years of experience and others) with the adTargetingFacet finder and filters them by the optional query. Facets can be named without their URN prefix, and `language` and `country` set the locale of the returned names.
+- Campaign targeting accepts range URNs such as `urn:li:staffCountRange:(11,50)` and facet names as keys, stored as facet URNs.
+- `linkedin_delete_draft_ad` explains that LinkedIn deletes DRAFT ads only and points other ads to archiving.
 
 **Earlier releases**
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| 1.0.2 | November 8, 2026 | Maintainer metadata update |
 | 1.0.1 | October 26, 2026 | Zod 4 security update |
 | 1.0.0 | October 23, 2026 | First standalone release |
 
@@ -125,7 +131,7 @@ LinkedIn roles still decide what the token can do. A `VIEWER` on an ad account c
 ## Safety and coverage
 
 Writes preview by default. Review the exact account, target and parameters before repeating the call with `confirm: true`.
-Campaign groups, campaigns and ads are created as DRAFT, and sponsored posts use `feedDistribution: NONE`, so nothing reaches the organic feed. New campaigns keep audience expansion and the LinkedIn Audience Network off. No tool activates delivery: activation, where spend starts, happens in Campaign Manager. A preview flags an edit of budget, bid, schedule or targeting, which can change what an already running campaign spends.
+Campaign groups, campaigns and ads are created as DRAFT, and sponsored posts use `feedDistribution: NONE`, so nothing reaches the organic feed. New campaigns keep audience expansion and the LinkedIn Audience Network off. Activation, where delivery and spend start, is an explicit status change through `linkedin_update_entity`, made only when you ask for it; its preview says so. A preview also flags an edit of budget, bid, schedule or targeting, which can change what an already running campaign spends.
 Do not retry a write automatically when its result is uncertain. A failed write reports `verify_before_retry` when a mutation reached LinkedIn and `not_applied` when none did. This server never retries a mutation; reads retry a network error, HTTP 429 or a 5xx at most twice.
 Account checks apply before every request. Campaign, group and creative filters are verified against the account before a report, and every write re-reads its account and parent entities. Unknown arguments are rejected.
 Requests go only to `api.linkedin.com`, the token endpoint and the signed upload URLs on `www.linkedin.com`, without following redirects, with timeouts and bounded responses. Upload URLs travel inside HMAC-signed receipts that end with the process, and the upload request carries no token. Tokens and secrets are redacted from every result and error.
@@ -174,7 +180,7 @@ Every tool is listed below. See [server-card.json](server-card.json) for complet
 | `linkedin_get_revenue_attribution` | Read CRM pipeline and closed won revenue attributed to LinkedIn advertising |
 | `linkedin_validate_query` | Check a pivot and metric combination against the reporting rules, without a request |
 | `linkedin_get_delivery_status` | Explain why ads are or are not serving, from the account down to the creative |
-| `linkedin_find_targeting` | Look up native targeting URNs, such as countries or job titles, by name |
+| `linkedin_find_targeting` | Look up native targeting URNs: search open facets such as countries or job titles by name, list fixed facets such as company sizes or seniorities |
 | `linkedin_list_media` | List the account image or video library with download URLs and processing status |
 | `linkedin_get_media` | Refresh one image or video URL and verify its library association |
 | `linkedin_list_ad_creatives` | List the images and videos used by ads, with the actual ad names and landing pages |
@@ -182,7 +188,7 @@ Every tool is listed below. See [server-card.json](server-card.json) for complet
 </details>
 
 <details>
-<summary><b>15 write tools</b></summary>
+<summary><b>16 write tools</b></summary>
 
 Disabled by default. Calls preview unless explicitly confirmed. Check the configuration and exact schema before use.
 
@@ -191,8 +197,8 @@ Disabled by default. Calls preview unless explicitly confirmed. Check the config
 | `linkedin_create_campaign_group` | Create a DRAFT campaign group |
 | `linkedin_create_campaign` | Create a DRAFT text ad or sponsored content campaign with budget, bid, targeting and schedule |
 | `linkedin_create_text_ad` | Create a DRAFT text ad with an image from the account library |
-| `linkedin_create_media_ad` | Create a DRAFT sponsored image or video ad on a dark post |
-| `linkedin_update_entity` | Rename, pause or archive, or edit budget, bid, schedule, targeting or text ad content |
+| `linkedin_create_media_ad` | Create a DRAFT sponsored image or video ad on a dark post, with headline and call to action |
+| `linkedin_update_entity` | Rename, pause, archive or activate, or edit budget, bid, schedule, targeting or text ad content |
 | `linkedin_rename_campaign_group` | Rename a campaign group, and nothing else |
 | `linkedin_rename_campaign` | Rename a campaign, and nothing else |
 | `linkedin_rename_ad` | Rename an ad (creative), and nothing else |
@@ -201,6 +207,7 @@ Disabled by default. Calls preview unless explicitly confirmed. Check the config
 | `linkedin_delete_draft_ad` | Delete one DRAFT ad, without touching its post or media |
 | `linkedin_initialize_upload` | Start an image or video upload to the account library and return a signed receipt |
 | `linkedin_upload_part` | Upload one part of the file to LinkedIn's signed upload URL |
+| `linkedin_upload_thumbnail` | Upload the custom thumbnail reserved for a video |
 | `linkedin_finalize_upload` | Finalize a video once every part is uploaded |
 | `linkedin_update_media` | Rename or archive a library image or video |
 

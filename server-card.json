@@ -1,8 +1,8 @@
 {
   "serverInfo": {
     "name": "@getmcpads/linkedin-ads-mcp-server",
-    "title": "LinkedIn Ads MCP server: 18 read tools, 15 opt-in preview-first writes.",
-    "version": "1.0.2",
+    "title": "LinkedIn Ads MCP server: 18 read tools, 16 opt-in preview-first writes.",
+    "version": "1.1.0",
     "websiteUrl": "https://www.getmcpads.com/tools/linkedin-ads",
     "icons": [
       {
@@ -1426,7 +1426,7 @@
     {
       "name": "linkedin_find_targeting",
       "title": "linkedin find targeting",
-      "description": "Look up native targeting URNs such as countries by name.",
+      "description": "Look up native targeting URNs for a facet: countries, job titles, job functions, company sizes, interface languages, seniorities and more. Small fixed lists (job functions, company sizes, interface languages, seniorities, age ranges, years of experience) are listed in full and filtered by the optional query; open facets (locations, titles, skills, employers) are searched by query.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1436,21 +1436,30 @@
             "description": "Selected LinkedIn advertising account, numeric ID. It must be listed in LINKEDIN_ADS_ACCOUNT_IDS."
           },
           "query": {
+            "description": "Search text. Required for searched facets such as locations or titles; optional filter on listed facets such as jobFunctions or staffCountRanges.",
             "type": "string",
             "minLength": 1,
-            "maxLength": 100,
-            "description": "Search text used by the native targeting lookup."
+            "maxLength": 100
           },
           "facet": {
-            "description": "Native targeting facet URN; defaults to location targeting.",
+            "description": "Facet name or URN, for example locations, titles, jobFunctions, staffCountRanges, interfaceLocales or seniorities. Defaults to locations.",
             "default": "urn:li:adTargetingFacet:locations",
             "type": "string",
-            "pattern": "^urn:li:adTargetingFacet:[A-Za-z]+$"
+            "pattern": "^(urn:li:adTargetingFacet:)?[A-Za-z]+$"
+          },
+          "language": {
+            "description": "Language of the returned names, two letters. Defaults to en.",
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "country": {
+            "description": "Country of the returned names, two letters. Defaults to US.",
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
           }
         },
         "required": [
-          "adAccountId",
-          "query"
+          "adAccountId"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -1973,7 +1982,8 @@
                         "or": {
                           "type": "object",
                           "propertyNames": {
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^(urn:li:adTargetingFacet:)?[A-Za-z]+$"
                           },
                           "additionalProperties": {
                             "minItems": 1,
@@ -1981,7 +1991,7 @@
                             "type": "array",
                             "items": {
                               "type": "string",
-                              "pattern": "^urn:li:[A-Za-z]+:[A-Za-z0-9_-]+$"
+                              "pattern": "^urn:li:[A-Za-z]+:([A-Za-z0-9_-]+|\\(\\d+,\\d+\\))$"
                             }
                           }
                         }
@@ -2004,7 +2014,8 @@
                   "or": {
                     "type": "object",
                     "propertyNames": {
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^(urn:li:adTargetingFacet:)?[A-Za-z]+$"
                     },
                     "additionalProperties": {
                       "minItems": 1,
@@ -2012,7 +2023,7 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "pattern": "^urn:li:[A-Za-z]+:[A-Za-z0-9_-]+$"
+                        "pattern": "^urn:li:[A-Za-z]+:([A-Za-z0-9_-]+|\\(\\d+,\\d+\\))$"
                       }
                     }
                   }
@@ -2027,7 +2038,7 @@
               "include"
             ],
             "additionalProperties": false,
-            "description": "Native LinkedIn targeting criteria with facet keys and entity URNs, such as { include: { and: [ { or: { \"urn:li:adTargetingFacet:locations\": [\"urn:li:geo:105015875\"] } } ] } }. Use linkedin_find_targeting first."
+            "description": "Native LinkedIn targeting criteria with facet keys and entity URNs, such as { include: { and: [ { or: { \"urn:li:adTargetingFacet:locations\": [\"urn:li:geo:105015875\"] } } ] } }. Facet keys may be written as names (locations, staffCountRanges); range URNs such as urn:li:staffCountRange:(11,50) are accepted. Use linkedin_find_targeting first."
           },
           "runSchedule": {
             "type": "object",
@@ -2239,7 +2250,7 @@
     {
       "name": "linkedin_create_media_ad",
       "title": "linkedin create media ad",
-      "description": "Create a DRAFT sponsored image/video ad, with a dark post (feedDistribution NONE). Does not publish an organic feed post.",
+      "description": "Create a DRAFT sponsored image/video ad, with a dark post (feedDistribution NONE). Carries the post copy, the headline shown under the media, the call-to-action button and its landing page. A video thumbnail is set at upload (linkedin_initialize_upload uploadThumbnail). Does not publish an organic feed post.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2269,6 +2280,32 @@
             "minLength": 1,
             "maxLength": 3000,
             "description": "Sponsored post copy. The created post is excluded from organic feed distribution."
+          },
+          "headline": {
+            "description": "Headline shown under the image or video (post media title), up to 200 characters, 70 recommended. Without it LinkedIn shows the ad name.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "callToAction": {
+            "description": "Native call-to-action button label; it opens landingPage.",
+            "default": "LEARN_MORE",
+            "type": "string",
+            "enum": [
+              "LEARN_MORE",
+              "APPLY",
+              "DOWNLOAD",
+              "VIEW_QUOTE",
+              "SIGN_UP",
+              "SUBSCRIBE",
+              "REGISTER",
+              "JOIN",
+              "ATTEND",
+              "REQUEST_DEMO",
+              "SEE_MORE",
+              "BUY_NOW",
+              "SHOP_NOW"
+            ]
           },
           "landingPage": {
             "type": "string",
@@ -2341,7 +2378,7 @@
     {
       "name": "linkedin_update_entity",
       "title": "linkedin update entity",
-      "description": "Rename, pause/archive or edit budget, schedule, targeting or text-ad content of an owned campaign/group/ad in the selected account. No activation offered. Nested settings replace the corresponding object.",
+      "description": "Rename, pause, archive, activate or edit budget, schedule, targeting or text-ad content of an owned campaign group, campaign or ad (creative) in the selected account. Activate (status or intendedStatus ACTIVE) only on the person's explicit request: delivery and spend start, and an activated ad serves once LinkedIn approves it. LinkedIn refuses PAUSED and ACTIVE on an ad still in review: a DRAFT ad is then removed with linkedin_delete_draft_ad, any other ad waits for its verdict. Nested settings replace the corresponding object.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2374,18 +2411,20 @@
                 "description": "Name stored in LinkedIn; does not rename source files or organic posts."
               },
               "status": {
-                "description": "Campaign group or campaign status. ACTIVE is not offered.",
+                "description": "Campaign group or campaign status. ACTIVE starts delivery and spend: only on the person's explicit request.",
                 "type": "string",
                 "enum": [
+                  "ACTIVE",
                   "PAUSED",
                   "ARCHIVED"
                 ]
               },
               "intendedStatus": {
-                "description": "Ad (creative) status. ACTIVE is not offered.",
+                "description": "Ad (creative) status. ACTIVE submits the ad to LinkedIn review and starts delivery once approved: only on the person's explicit request.",
                 "type": "string",
                 "enum": [
                   "DRAFT",
+                  "ACTIVE",
                   "PAUSED",
                   "ARCHIVED"
                 ]
@@ -2470,7 +2509,8 @@
                             "or": {
                               "type": "object",
                               "propertyNames": {
-                                "type": "string"
+                                "type": "string",
+                                "pattern": "^(urn:li:adTargetingFacet:)?[A-Za-z]+$"
                               },
                               "additionalProperties": {
                                 "minItems": 1,
@@ -2478,7 +2518,7 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string",
-                                  "pattern": "^urn:li:[A-Za-z]+:[A-Za-z0-9_-]+$"
+                                  "pattern": "^urn:li:[A-Za-z]+:([A-Za-z0-9_-]+|\\(\\d+,\\d+\\))$"
                                 }
                               }
                             }
@@ -2501,7 +2541,8 @@
                       "or": {
                         "type": "object",
                         "propertyNames": {
-                          "type": "string"
+                          "type": "string",
+                          "pattern": "^(urn:li:adTargetingFacet:)?[A-Za-z]+$"
                         },
                         "additionalProperties": {
                           "minItems": 1,
@@ -2509,7 +2550,7 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "pattern": "^urn:li:[A-Za-z]+:[A-Za-z0-9_-]+$"
+                            "pattern": "^urn:li:[A-Za-z]+:([A-Za-z0-9_-]+|\\(\\d+,\\d+\\))$"
                           }
                         }
                       }
@@ -2524,7 +2565,7 @@
                   "include"
                 ],
                 "additionalProperties": false,
-                "description": "Native LinkedIn targeting criteria with facet keys and entity URNs, such as { include: { and: [ { or: { \"urn:li:adTargetingFacet:locations\": [\"urn:li:geo:105015875\"] } } ] } }. Use linkedin_find_targeting first."
+                "description": "Native LinkedIn targeting criteria with facet keys and entity URNs, such as { include: { and: [ { or: { \"urn:li:adTargetingFacet:locations\": [\"urn:li:geo:105015875\"] } } ] } }. Facet keys may be written as names (locations, staffCountRanges); range URNs such as urn:li:staffCountRange:(11,50) are accepted. Use linkedin_find_targeting first."
               },
               "textAd": {
                 "description": "Partial text-ad content edit. Other existing text fields are preserved. Not applicable to sponsored posts.",
@@ -3033,7 +3074,7 @@
     {
       "name": "linkedin_delete_draft_ad",
       "title": "linkedin delete draft ad",
-      "description": "Delete one owned DRAFT creative in the selected account. Does not delete its source post or media.",
+      "description": "Delete one owned DRAFT ad (creative) in the selected account. This is LinkedIn's only way to remove an ad that never left DRAFT, including one it holds in review, which can be neither paused nor archived. Refused for any other status: archive those with linkedin_update_entity intendedStatus ARCHIVED. Permanent. Does not delete its source post or media.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3108,7 +3149,7 @@
     {
       "name": "linkedin_initialize_upload",
       "title": "linkedin initialize upload",
-      "description": "Initialize image/video upload to the selected account library. Returns a signed receipt for part upload and finalization. No arbitrary upload host accepted.",
+      "description": "Initialize image/video upload to the selected account library. Returns a signed receipt for part upload and finalization. A video can reserve a custom thumbnail, uploaded with linkedin_upload_thumbnail before finalization. No arbitrary upload host accepted.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3136,6 +3177,11 @@
             "exclusiveMinimum": 0,
             "maximum": 209715200,
             "description": "Exact binary file size in bytes; images up to 8 MiB, videos up to 200 MiB."
+          },
+          "uploadThumbnail": {
+            "description": "Video only: reserve a custom thumbnail (JPG or PNG). LinkedIn then requires it before the ad can serve; without it LinkedIn picks a frame.",
+            "default": false,
+            "type": "boolean"
           },
           "confirm": {
             "description": "Preview unless true. Apply only after the person explicitly approved this exact change, in an account where their LinkedIn role allows it.",
@@ -3286,6 +3332,87 @@
       }
     },
     {
+      "name": "linkedin_upload_thumbnail",
+      "title": "linkedin upload thumbnail",
+      "description": "Upload the custom thumbnail of a video initialized with uploadThumbnail, using its signed initialization receipt. JPG or PNG, up to 2 MiB decoded. Run it before linkedin_finalize_upload and pass the returned thumbnailReceipt there. No token sent to upload host.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "Selected LinkedIn advertising account, numeric ID. It must be listed in LINKEDIN_ADS_ACCOUNT_IDS."
+          },
+          "receipt": {
+            "type": "string",
+            "maxLength": 60000,
+            "description": "Signed initialization receipt returned by linkedin_initialize_upload; preserve it exactly."
+          },
+          "bytesBase64": {
+            "type": "string",
+            "maxLength": 3145728,
+            "description": "Base64 encoding of the JPG or PNG thumbnail, up to 2 MiB decoded."
+          },
+          "confirm": {
+            "description": "Preview unless true. Apply only after the person explicitly approved this exact change, in an account where their LinkedIn role allows it.",
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "receipt",
+          "bytesBase64"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "linkedin_finalize_upload",
       "title": "linkedin finalize upload",
       "description": "Finalize a video after all signed parts were uploaded. Check processing with linkedin_get_media until AVAILABLE; never substitute the cover for video.",
@@ -3311,6 +3438,11 @@
               "maxLength": 3000
             },
             "description": "Signed receipts returned by linkedin_upload_part, one for every video part."
+          },
+          "thumbnailReceipt": {
+            "description": "Signed receipt returned by linkedin_upload_thumbnail; required when the upload reserved a thumbnail.",
+            "type": "string",
+            "maxLength": 3000
           },
           "confirm": {
             "description": "Preview unless true. Apply only after the person explicitly approved this exact change, in an account where their LinkedIn role allows it.",

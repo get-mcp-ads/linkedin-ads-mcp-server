@@ -10,6 +10,7 @@ import { z } from "zod";
 import { LinkedInMcpError } from "../../core/errors.js";
 import { addRead, type Collector, type LinkedInContext } from "./context.js";
 import { accountUrn, libraryAsset, libraryPage, type MediaAsset, visual } from "./media.js";
+import { FACET_PREFIX, LISTED_FACETS, targetingFacetUrn } from "./targeting.js";
 import type { NativeObject } from "./transport.js";
 
 export const mediaIdSchema = z
@@ -37,7 +38,8 @@ export function registerLinkedInAccountTools(c: Collector, ctx: LinkedInContext)
         "Configured accounts only, and only when LINKEDIN_ADS_ENABLE_WRITES is true. Native account roles and organization permissions apply. " +
         "Campaign groups contain campaigns; campaigns hold targeting, budget and bid; creatives are the ads. " +
         "Creations are DRAFT and sponsored posts use feedDistribution NONE. Every write previews first and applies only with confirm: true. " +
-        "Activation is not offered: activate in Campaign Manager, where delivery and spend start.",
+        "Activation (linkedin_update_entity status or intendedStatus ACTIVE) only on the person's explicit request; an activated ad serves after LinkedIn review. " +
+        "A DRAFT ad, even in review, is removed with linkedin_delete_draft_ad; other ads are archived.",
       formats: ["TEXT_AD", "SPONSORED_UPDATES image", "SPONSORED_UPDATES video"],
       media:
         "Asset metadata can be renamed or archived; changing binary content requires a new upload. Uploaded videos process asynchronously. " +
@@ -61,16 +63,50 @@ export function registerLinkedInAccountTools(c: Collector, ctx: LinkedInContext)
     c,
     ctx,
     "linkedin_find_targeting",
-    "Look up native targeting URNs such as countries by name.",
+    "Look up native targeting URNs for a facet: countries, job titles, job functions, company sizes, interface languages, seniorities and more. " +
+      "Small fixed lists (job functions, company sizes, interface languages, seniorities, age ranges, years of experience) are listed in full and " +
+      "filtered by the optional query; open facets (locations, titles, skills, employers) are searched by query.",
     {
-      query: z.string().min(1).max(100).describe("Search text used by the native targeting lookup."),
+      query: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Search text. Required for searched facets such as locations or titles; optional filter on listed facets such as jobFunctions or staffCountRanges."),
       facet: z
         .string()
-        .regex(/^urn:li:adTargetingFacet:[A-Za-z]+$/)
+        .regex(/^(urn:li:adTargetingFacet:)?[A-Za-z]+$/)
         .prefault("urn:li:adTargetingFacet:locations")
-        .describe("Native targeting facet URN; defaults to location targeting."),
+        .describe("Facet name or URN, for example locations, titles, jobFunctions, staffCountRanges, interfaceLocales or seniorities. Defaults to locations."),
+      language: z.string().regex(/^[A-Za-z]{2}$/).optional().describe("Language of the returned names, two letters. Defaults to en."),
+      country: z.string().regex(/^[A-Za-z]{2}$/).optional().describe("Country of the returned names, two letters. Defaults to US."),
     },
-    async (a, { client }) => client.targetingEntities({ finder: "typeahead", query: a.query, facet: a.facet }),
+    async (a, { client }) => {
+      const facet = targetingFacetUrn(a.facet);
+      const listed = LISTED_FACETS.has(facet.slice(FACET_PREFIX.length));
+      if (!listed && !a.query) {
+        throw new LinkedInMcpError(`${facet} is searched by text: pass a query, for example the first letters of a title or a city.`, 400);
+      }
+      const finder = listed ? "adTargetingFacet" : "typeahead";
+      const page = await client.targetingEntities({
+        finder,
+        facet,
+        query: listed ? undefined : a.query,
+        locale: { language: String(a.language ?? "en").toLowerCase(), country: String(a.country ?? "US").toUpperCase() },
+      });
+      // LinkedIn has no text search on listed facets; the full list is short, so it is filtered here.
+      const needle = listed && a.query ? String(a.query).toLowerCase() : null;
+      const all = (page.elements ?? []) as NativeObject[];
+      const elements = all.filter((e) => !needle || String(e.name ?? "").toLowerCase().includes(needle));
+      return {
+        facet,
+        finder,
+        elements,
+        count: elements.length,
+        ...(needle ? { listedTotal: all.length } : {}),
+        note: 'Put each URN under its facet in targetingCriteria, for example { "urn:li:adTargetingFacet:staffCountRanges": ["urn:li:staffCountRange:(11,50)"] }.',
+      };
+    },
     { account: "required" },
   );
 

@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const READS = 18;
-const WRITES = 15;
+const WRITES = 16;
 const RESOURCES = 6;
 
 async function introspect() {

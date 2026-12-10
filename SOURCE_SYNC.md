@@ -1,11 +1,20 @@
 # Source synchronization
 
-Reviewed on 2026-10-23 against getmcpads source revision `3e1c2c8`. This is the first standalone release for LinkedIn Ads. The most recent gateway change to the LinkedIn source is `958ba80` (2026-10-21).
+Reviewed on 2026-12-10 against getmcpads source revision `c1b22d03`. Previous review: 2026-10-23, revision `3e1c2c8`.
 
-## Synchronized
+## Synchronized in 1.1.0
+
+- Explicit activation through `linkedin_update_entity` (status or intendedStatus ACTIVE), with conclusive refusals reported as rejected, the in-review and DRAFT guidance, and no request when the status is already the one asked for. The preview flags it with `activates` and `mayChangeSpend`.
+- Video thumbnails: `uploadThumbnail` at initialization, the new `linkedin_upload_thumbnail` write and the thumbnail receipt required at finalization.
+- `headline` and `callToAction` on `linkedin_create_media_ad`.
+- Listed targeting facets in `linkedin_find_targeting`, facet names as keys and range URNs in campaign targeting.
+- The clearer refusal of `linkedin_delete_draft_ad` for ads that are not DRAFT.
+- Not synchronized: the entity attribute catalog that feeds hosted Data API exports, and the Rest.li encoding change of the hosted audience estimate tool, which this server does not expose.
+
+## Synchronized in 1.0.0
 
 - The 30 native tools of the hosted LinkedIn inventory, with the gateway names: 15 reads and 15 writes, including the rename tools of `958ba80` (campaign group, campaign, ad and ad account, each sending the name alone).
-- Writes on any configured account, from `42a14a6` (2026-10-13): DRAFT creations, campaign configuration and text-ad edits, media metadata updates, draft duplication and deletion, signed multipart uploads. The account is re-read before each write and every parent or target entity is checked against it. Activation stays out, as in the gateway.
+- Writes on any configured account, from `42a14a6` (2026-10-13): DRAFT creations, campaign configuration and text-ad edits, media metadata updates, draft duplication and deletion, signed multipart uploads. The account is re-read before each write and every parent or target entity is checked against it. Activation stayed out in 1.0.0, as in the gateway at that revision.
 - The reporting engine: metric and pivot catalogs, the query planner with the 20 field ceiling, the pivot compatibility rules and the computed ratios. Code comments are translated to English and "the gateway" reads "this server".
 - The fixes of `bdb5dd5` and `7896379`: numeric ad IDs are sent as `urn:li:sponsoredCreative` route keys, and text-ad edits keep the fields that are not changed.
 - Six of the seven gateway resources: manifest, metrics, pivots, reporting rules, targeting and recipes.
@@ -28,7 +37,7 @@ Reports point at the last two in their own messages, so both are kept.
 - Upload receipts are signed with a key generated at startup instead of the hosted job signing key. They stop being valid when the process ends.
 - Requests use `redirect: "error"` instead of `"manual"`, carry a timeout and read a bounded response. Reads renew the token once on 401.
 - A failed write reports `verify_before_retry` only when a mutation was actually sent, and `not_applied` when the failure came before it. The gateway reports `verify_before_retry` for any failure after confirmation.
-- Previews add `activationOffered: false` and `mayChangeSpend`, which flags budget, bid, schedule and targeting edits.
+- Previews add `activates` and `mayChangeSpend`, which flags activation and budget, bid, schedule and targeting edits.
 - The delivery status scan asks LinkedIn for at most 100 creatives per page, the documented maximum of the creatives finder; the gateway asks for 200. It now reports when the scan is partial.
 - `linkedin_list_media` returns computed paging offsets instead of LinkedIn's raw paging links.
 

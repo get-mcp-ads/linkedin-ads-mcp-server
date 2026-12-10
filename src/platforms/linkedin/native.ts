@@ -33,7 +33,7 @@ export class LinkedInAdsApi {
     campaignId: string,
     name: string,
     media: string,
-    content: { commentary: string; landingPage: string },
+    content: { commentary: string; landingPage: string; title?: string; callToAction?: string },
   ): Promise<LinkedInResult> {
     const account = await this.requireWriteAccount(accountId);
     await this.owned(accountId, "adCampaigns", campaignId);
@@ -52,9 +52,10 @@ export class LinkedInAdsApi {
             adContext: { dscAdAccount: `urn:li:sponsoredAccount:${accountId}`, dscStatus: "ACTIVE" },
             // A dark post: sponsored delivery only, never the organic feed.
             distribution: { feedDistribution: "NONE", targetEntities: [], thirdPartyDistributionChannels: [] },
-            contentCallToActionLabel: "LEARN_MORE",
+            contentCallToActionLabel: content.callToAction ?? "LEARN_MORE",
             contentLandingPage: content.landingPage,
-            content: { media: { title: name, id: media } },
+            // The headline shown under the media; without it LinkedIn shows the ad name.
+            content: { media: { title: content.title ?? name, id: media } },
           },
         },
       },
@@ -74,7 +75,7 @@ export class LinkedInAdsApi {
     ).data;
   }
 
-  async initializeVideo(accountId: string, size: number, assetName: string): Promise<NativeObject> {
+  async initializeVideo(accountId: string, size: number, assetName: string, uploadThumbnail = false): Promise<NativeObject> {
     const account = await this.requireWriteAccount(accountId);
     if (!Number.isSafeInteger(size) || size <= 0 || size > 200 * 1024 * 1024) {
       throw new LinkedInMcpError("Video size must be between 1 byte and 200 MiB.", 400);
@@ -85,7 +86,7 @@ export class LinkedInAdsApi {
           owner: account.reference,
           fileSizeBytes: size,
           uploadCaptions: false,
-          uploadThumbnail: false,
+          uploadThumbnail,
           mediaLibraryMetadata: { associatedAccount: `urn:li:sponsoredAccount:${accountId}`, assetName },
         },
       })
@@ -171,7 +172,9 @@ export class LinkedInAdsApi {
   async deleteDraftCreative(accountId: string, id: string): Promise<LinkedInResult> {
     await this.requireWriteAccount(accountId);
     const creative = await this.owned(accountId, "creatives", id);
-    if (creative.intendedStatus !== "DRAFT") throw new LinkedInMcpError("Only a DRAFT ad can be deleted.", 409);
+    if (creative.intendedStatus !== "DRAFT") {
+      throw new LinkedInMcpError(`LinkedIn deletes DRAFT ads only, and this one is ${creative.intendedStatus}. Archive it with linkedin_update_entity intendedStatus ARCHIVED.`, 409);
+    }
     return this.transport.call(
       "DELETE",
       `/adAccounts/${accountId}/creatives/${encodeURIComponent(nativeEntityId("creatives", id))}`,

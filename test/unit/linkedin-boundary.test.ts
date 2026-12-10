@@ -190,3 +190,24 @@ describe("provider errors", () => {
     expect(JSON.stringify(data)).not.toContain(TOKEN);
   });
 });
+
+describe("targeting lookup", () => {
+  it("lists a fixed facet with the adTargetingFacet finder and filters it locally", async () => {
+    const fetcher = vi.fn(async () => json({ elements: [{ urn: "urn:li:staffCountRange:(11,50)", name: "11-50" }, { urn: "urn:li:staffCountRange:(51,200)", name: "51-200" }] }));
+    vi.stubGlobal("fetch", fetcher);
+    const { data } = await collect().call("linkedin_find_targeting", { adAccountId: "1", facet: "staffCountRanges", query: "11" });
+    expect(data).toMatchObject({ facet: "urn:li:adTargetingFacet:staffCountRanges", finder: "adTargetingFacet", count: 1, listedTotal: 2 });
+    const url = requestOf(fetcher.mock.calls[0]!).url;
+    expect(url).toContain("q=adTargetingFacet");
+    expect(url).not.toContain("query=");
+  });
+
+  it("asks for a query on a searched facet before any request", async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const { result, data } = await collect().call("linkedin_find_targeting", { adAccountId: "1", facet: "titles" });
+    expect(result.isError).toBe(true);
+    expect(data.error).toContain("pass a query");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
